@@ -260,7 +260,7 @@ A computer can't be reached through Tailscale while it sleeps, so another paired
 - **Private network:** the app reaches your computers through Tailscale, so nothing has to be open to the internet.
 - **A key that never leaves the iPhone:** it is made in the Secure Enclave and used only after Face ID or your passcode.
 - **The right computer:** the QR code carries the computer's fingerprint. If it ever changes, the app stops before it sends anything.
-- **Encrypted all the way:** screen, terminal and files share one SSH connection. The setup scripts don't open the firewall for screen sharing.
+- **Encrypted all the way:** screen, terminal and files share one SSH connection. On a Mac, screen sharing is also open to the local network until you run `setup.sh --lock`.
 
 Read [what the app doesn't protect against](SECURITY.md#what-the-app-does-not-protect-against) before you rely on it, and report a problem [privately](SECURITY.md).
 
