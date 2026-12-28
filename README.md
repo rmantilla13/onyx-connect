@@ -225,6 +225,12 @@ The script ends with a **QR code**. Leave it on the screen. [Everything the scri
 
 That's it. Tap **Screen** and enter the login for the screen once. You can save it on the iPhone.
 
+**On a Mac or Linux, lock it down now.** This turns off SSH passwords, which only pairing needed, and closes the Mac's screen sharing to other computers. [What it does](setup/README.md#lock)
+
+```bash
+bash setup/setup.sh --lock
+```
+
 > [!TIP]
 > No camera at hand? Choose **Type an address instead**, enter the computer's Tailscale name and your user name there, and compare the fingerprint the app shows with the one on the computer.
 
@@ -248,13 +254,14 @@ A computer can't be reached through Tailscale while it sleeps, so another paired
 | The live screen is slow | Put the computer on a cable or on 5 GHz Wi-Fi. |
 | "The computer's identity changed" | If you reinstalled the computer, run the setup script again and choose **More > Pair again**. If you didn't, don't connect. |
 | The QR code doesn't fit | Make the terminal window taller, then run the script again. |
+| The camera doesn't read the QR code | Line spacing in the terminal can leave stripes in it. On a Mac, scan the picture that opens next to it. Elsewhere, set the line spacing to normal or type the address. |
 
 ## Security
 
 - **Private network:** the app reaches your computers through Tailscale, so nothing has to be open to the internet.
 - **A key that never leaves the iPhone:** it is made in the Secure Enclave and used only after Face ID or your passcode.
 - **The right computer:** the QR code carries the computer's fingerprint. If it ever changes, the app stops before it sends anything.
-- **Encrypted all the way:** screen, terminal and files share one SSH connection. The setup scripts don't open the firewall for screen sharing.
+- **Encrypted all the way:** screen, terminal and files share one SSH connection. On a Mac, screen sharing is also open to the local network until you run `setup.sh --lock`.
 
 Read [what the app doesn't protect against](SECURITY.md#what-the-app-does-not-protect-against) before you rely on it, and report a problem [privately](SECURITY.md).
 

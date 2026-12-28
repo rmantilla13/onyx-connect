@@ -26,15 +26,28 @@ case "$(uname -s)" in
 esac
 readonly CHANGES_FILE="$CHANGES_DIR/changes"
 
+# Tailscale's addresses, and the marks of a phone's key before and after --lock.
+readonly TAILSCALE_RANGES='100.64.0.0/10,fd7a:115c:a1e0::/48'
+readonly KEY_LIMITS="restrict,port-forwarding,pty,from=\"$TAILSCALE_RANGES\""
+readonly PHONE_KEY='ecdsa-sha2-nistp256 [A-Za-z0-9+/=]* pluggedin-'
+
+# macOS reads every rule set below "com.apple/", so its own firewall settings stay untouched.
+readonly SCREEN_ANCHOR=com.apple/pluggedin
+readonly SCREEN_RULES=/etc/pf.anchors/dev.timblazic.pluggedin
+readonly SCREEN_DAEMON=/Library/LaunchDaemons/dev.timblazic.pluggedin.screen-lock.plist
+
 assume_yes=false
 
 usage() {
     cat <<'USAGE'
 Usage:
   bash setup.sh [--yes] [--screen vnc:PORT | rdp:PORT | off]
+  bash setup.sh --lock [--yes]
   bash setup.sh --undo [--yes]
 
   --screen  Use screen sharing you set up yourself, or leave it out with "off".
+  --lock    After pairing: turn off SSH passwords, accept the phone's key only over Tailscale and,
+            on a Mac, close screen sharing to the network. The app keeps working.
   --undo    Reverse the changes this script made.
   --yes     Don't ask questions. Steps that need you are skipped.
 USAGE
@@ -213,6 +226,7 @@ accepts_password_from() {
 }
 
 prepare_ssh() {
+    reopen_passwords
     if ! ssh_is_on; then
         say "Turning on SSH"
         remember ssh
@@ -232,6 +246,8 @@ prepare_ssh() {
         warn "SSH here doesn't accept passwords, so the app can't install its key when you pair."
     if made_change ssh && accepts_password_from 192.0.2.1; then
         warn "SSH here ignores $RULES_FILE, so it also accepts passwords from your local network."
+    elif accepts_password_from 192.0.2.1; then
+        warn "SSH here accepts passwords from any network that reaches this computer. Run --lock after pairing to stop that."
     fi
 }
 
@@ -262,7 +278,7 @@ host_fingerprints() {
 
 remove_phone_keys() {
     local keys="$HOME/.ssh/authorized_keys"
-    local pattern='^ecdsa-sha2-nistp256 [A-Za-z0-9+/=]* pluggedin-'
+    local pattern="^\\(restrict,[^ ]* \\)\\{0,1\\}$PHONE_KEY"
     if grep -q "$pattern" "$keys" 2>/dev/null; then
         say "Removing the keys of paired phones"
         local rest
@@ -270,6 +286,119 @@ remove_phone_keys() {
         printf '%s' "${rest:+$rest
 }" >"$keys"
     fi
+}
+
+# Lock
+
+# Each connection reads the rules on a Mac. On Linux the service has to read them again.
+reload_ssh() {
+    [ "$SYSTEM" = macos ] || sudo systemctl reload-or-restart "$(linux_ssh_unit).service"
+}
+
+# Pairing needs a password once, so running setup again allows them the way they were before --lock.
+reopen_passwords() {
+    made_change ssh-lock || return 0
+    say "Allowing SSH passwords again for pairing. Run --lock when you're done."
+    restore_ssh_rules
+}
+
+restore_ssh_rules() {
+    if made_change ssh; then write_ssh_rules; else sudo rm -f "$RULES_FILE"; fi
+    reload_ssh
+    forget ssh-lock
+}
+
+lock_ssh() {
+    say "Turning off SSH passwords"
+    remember ssh-lock
+    sudo mkdir -p "$(dirname "$RULES_FILE")"
+    sudo tee "$RULES_FILE" >/dev/null <<'RULES'
+# Written by the Plugged In setup script with --lock. Only keys can log in.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+RULES
+    sudo chmod 644 "$RULES_FILE"
+    local settings address
+    for address in 100.100.100.100 192.0.2.1 127.0.0.1; do
+        settings="$(ssh_settings -C "user=$USER,host=client,addr=$address")"
+        if grep -qxE '(passwordauthentication|kbdinteractiveauthentication) yes' <<<"$settings"; then
+            restore_ssh_rules
+            die "SSH here ignores $RULES_FILE, so passwords still work. Turn them off in /etc/ssh/sshd_config yourself."
+        fi
+    done
+    reload_ssh
+}
+
+# Pairing again adds the key without limits, so this also drops that second copy.
+limit_phone_keys() {
+    local keys="$HOME/.ssh/authorized_keys" limited
+    say "Accepting the keys of paired phones only over Tailscale"
+    limited="$(LIMITS="$KEY_LIMITS" awk '
+        {
+            key = $0
+            sub(/^restrict,[^ ]* /, "", key)
+            if (key !~ /^ecdsa-sha2-nistp256 [A-Za-z0-9+\/=]* pluggedin-/) { print; next }
+            split(key, part, " ")
+            if (!seen[part[2]]++) print ENVIRON["LIMITS"] " " key
+        }' "$keys")"
+    printf '%s\n' "$limited" >"$keys"
+}
+
+# The app reaches the screen through SSH, from the Mac itself, so nothing else has to.
+lock_mac_screen() {
+    say "Closing screen sharing to the network"
+    remember screen-lock
+    sudo mkdir -p "$(dirname "$SCREEN_RULES")"
+    sudo tee "$SCREEN_RULES" >/dev/null <<'RULES'
+# Written by the Plugged In setup script with --lock.
+block return in quick on ! lo0 proto { tcp udp } from any to any port 5900:5902
+RULES
+    sudo tee "$SCREEN_DAEMON" >/dev/null <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$(basename "$SCREEN_DAEMON" .plist)</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/sbin/pfctl</string>
+        <string>-E</string>
+        <string>-a</string>
+        <string>$SCREEN_ANCHOR</string>
+        <string>-f</string>
+        <string>$SCREEN_RULES</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+</dict>
+</plist>
+PLIST
+    sudo chown root:wheel "$SCREEN_RULES" "$SCREEN_DAEMON"
+    sudo chmod 644 "$SCREEN_RULES" "$SCREEN_DAEMON"
+    sudo launchctl bootout "system/$(basename "$SCREEN_DAEMON" .plist)" 2>/dev/null || true
+    sudo launchctl bootstrap system "$SCREEN_DAEMON"
+
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        ! screen_is_locked || return 0
+        sleep "$attempt"
+    done
+    die "The firewall didn't accept the rule, so screen sharing is still open to the network."
+}
+
+screen_is_locked() {
+    local rules status
+    rules="$(sudo pfctl -a "$SCREEN_ANCHOR" -s rules 2>/dev/null || true)"
+    status="$(sudo pfctl -s info 2>/dev/null || true)"
+    grep -q '^block' <<<"$rules" && grep -q '^Status: Enabled' <<<"$status"
+}
+
+unlock_mac_screen() {
+    sudo launchctl bootout "system/$(basename "$SCREEN_DAEMON" .plist)" 2>/dev/null || true
+    sudo pfctl -a "$SCREEN_ANCHOR" -F rules 2>/dev/null || true
+    sudo rm -f "$SCREEN_DAEMON" "$SCREEN_RULES"
+    forget screen-lock
 }
 
 # Screen sharing
@@ -421,6 +550,32 @@ show_qr() {
     done
 }
 
+# Line spacing in a terminal can split the code into stripes that cameras can't read, so a Mac also shows it as
+# a picture. The picture holds no secret and stays in a folder that macOS empties by itself.
+open_qr_picture() {
+    [ "$SYSTEM" = macos ] && ! "$assume_yes" || return 0
+    local folder
+    folder="$(mktemp -d)" || return 0
+    if osascript -l JavaScript - "$1" "$folder/pairing-code.png" >/dev/null 2>&1 <<'JXA'
+ObjC.import("AppKit");
+ObjC.import("CoreImage");
+
+function run([text, path]) {
+    const filter = $.CIFilter.filterWithName("CIQRCodeGenerator");
+    filter.setValueForKey($(text).dataUsingEncoding($.NSUTF8StringEncoding), "inputMessage");
+    filter.setValueForKey("L", "inputCorrectionLevel");
+    const large = filter.outputImage.imageByApplyingTransform($.CGAffineTransformMakeScale(12, 12));
+    const image = $.NSBitmapImageRep.alloc.initWithCIImage(large);
+    const png = image.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+    if (!png.writeToFileAtomically($(path), true)) throw new Error("not saved");
+}
+JXA
+    then
+        open "$folder/pairing-code.png" && say "The code also opened as a picture. Scan that one if this one doesn't work."
+    fi
+    return 0
+}
+
 # Commands
 
 set_up() {
@@ -449,9 +604,29 @@ set_up() {
     show_qr "$code"
     say ""
     say "Scan this with the Plugged In app. If you can't see all of it, make this window taller."
+    open_qr_picture "$code"
     say "Address:      $address"
     say "Account:      $USER"
     host_fingerprints | sed 's/^/Fingerprint:  /'
+    say "After pairing, run this script with --lock to turn off SSH passwords."
+}
+
+lock() {
+    grep -qE "(^| )$PHONE_KEY" "$HOME/.ssh/authorized_keys" 2>/dev/null ||
+        die "No phone is paired with this account yet. Pair first, because this turns off passwords."
+
+    say "This turns off SSH passwords for every account on this computer, so only keys can log in."
+    say "Paired phones can then connect only over Tailscale."
+    [ "$SYSTEM" != macos ] ||
+        say "Other computers can no longer open this Mac's screen directly. The app still can."
+    confirm "Continue?"
+    sudo -v
+
+    ssh_is_on || die "SSH is off. Run setup first."
+    lock_ssh
+    limit_phone_keys
+    [ "$SYSTEM" != macos ] || lock_mac_screen
+    say "Locked. Run setup again to pair another phone, or --undo to reverse everything."
 }
 
 undo() {
@@ -466,6 +641,14 @@ undo() {
     if made_change screen; then
         say "Turn off screen sharing yourself, in the same settings where you turned it on."
         forget screen
+    fi
+    if made_change screen-lock; then
+        say "Opening screen sharing to the network again"
+        unlock_mac_screen
+    fi
+    if made_change ssh-lock; then
+        say "Allowing SSH passwords as before"
+        restore_ssh_rules
     fi
     if made_change ssh; then
         say "Turning off SSH"
@@ -488,6 +671,7 @@ main() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --undo) action=undo ;;
+            --lock) action=lock ;;
             --yes) assume_yes=true ;;
             --screen)
                 screen="${2:-}"
@@ -510,7 +694,11 @@ main() {
         die "Run this without sudo, from the account you want to connect to."
     USER="$(id -un)"
 
-    if [ "$action" = undo ]; then undo; else set_up "$screen"; fi
+    case "$action" in
+        undo) undo ;;
+        lock) lock ;;
+        *) set_up "$screen" ;;
+    esac
 }
 
 main "$@"

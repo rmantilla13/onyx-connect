@@ -40,9 +40,26 @@ powershell -ExecutionPolicy Bypass -File setup\setup.ps1
 - If SSH was already on, the scripts leave its settings alone, including who can reach it.
 - TightVNC accepts connections only from the computer itself, so it can be reached only through SSH. The scripts don't open Windows Firewall for Remote Desktop for the same reason.
 - TightVNC keeps its password where other accounts on that computer can read it. Only use it on a computer whose accounts you trust.
+- On a Mac, the QR code also opens as a picture, because line spacing in a terminal can make it unreadable. The picture is in a temporary folder.
 - The QR code holds no password. [Its format](../docs/pairing-code.md) is documented.
 
 You can run a script again at any time to see the code again.
+
+## Lock
+
+After your phone is paired, turn off what only pairing needed. On a Mac or Linux:
+
+```bash
+bash setup/setup.sh --lock
+```
+
+- SSH accepts only keys, for every account and from every network. This also covers a computer where SSH was already on.
+- The phone's key works only from Tailscale's addresses.
+- On a Mac, the firewall closes screen sharing (ports 5900 to 5902) to every network, because macOS otherwise offers it to all of them. The app reaches the screen through SSH, so it keeps working. Another Mac's Screen Sharing app can no longer connect.
+
+It refuses to run before a phone is paired. To pair another phone, run setup again, which allows passwords, and then lock again. `--undo` reverses the lock too. On a Mac, the packet filter then stays on without our rule until the next restart.
+
+On Linux, close the port of your screen sharing to the network yourself. Windows has no lock yet, but setup lets only Tailscale reach SSH there if it turned SSH on itself.
 
 ## Undo
 
