@@ -96,5 +96,5 @@ jobs:
         run: |
           core=Packages/PluggedInCore/Sources/PluggedInCore
           swiftc -parse-as-library -o "$RUNNER_TEMP/parse-code" setup/tests/ParseCode.swift \
-            "$core"/Trust/{PairingCode,HostKey}.swift "$core"/Hosts/{Host,NetworkTypes}.swift
+            "$core"/Trust/{PairingCode,HostKey}.swift "$core"/Hosts/{Host,MachineKind,NetworkTypes}.swift
           cat codes/*.code macos.code | "$RUNNER_TEMP/parse-code"
