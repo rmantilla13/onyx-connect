@@ -254,6 +254,7 @@ A computer can't be reached through Tailscale while it sleeps, so another paired
 | The live screen is slow | Put the computer on a cable or on 5 GHz Wi-Fi. |
 | "The computer's identity changed" | If you reinstalled the computer, run the setup script again and choose **More > Pair again**. If you didn't, don't connect. |
 | The QR code doesn't fit | Make the terminal window taller, then run the script again. |
+| The camera doesn't read the QR code | Line spacing in the terminal can leave stripes in it. On a Mac, scan the picture that opens next to it. Elsewhere, set the line spacing to normal or type the address. |
 
 ## Security
 

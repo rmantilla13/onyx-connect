@@ -550,6 +550,32 @@ show_qr() {
     done
 }
 
+# Line spacing in a terminal can split the code into stripes that cameras can't read, so a Mac also shows it as
+# a picture. The picture holds no secret and stays in a folder that macOS empties by itself.
+open_qr_picture() {
+    [ "$SYSTEM" = macos ] && ! "$assume_yes" || return 0
+    local folder
+    folder="$(mktemp -d)" || return 0
+    if osascript -l JavaScript - "$1" "$folder/pairing-code.png" >/dev/null 2>&1 <<'JXA'
+ObjC.import("AppKit");
+ObjC.import("CoreImage");
+
+function run([text, path]) {
+    const filter = $.CIFilter.filterWithName("CIQRCodeGenerator");
+    filter.setValueForKey($(text).dataUsingEncoding($.NSUTF8StringEncoding), "inputMessage");
+    filter.setValueForKey("L", "inputCorrectionLevel");
+    const large = filter.outputImage.imageByApplyingTransform($.CGAffineTransformMakeScale(12, 12));
+    const image = $.NSBitmapImageRep.alloc.initWithCIImage(large);
+    const png = image.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+    if (!png.writeToFileAtomically($(path), true)) throw new Error("not saved");
+}
+JXA
+    then
+        open "$folder/pairing-code.png" && say "The code also opened as a picture. Scan that one if this one doesn't work."
+    fi
+    return 0
+}
+
 # Commands
 
 set_up() {
@@ -578,6 +604,7 @@ set_up() {
     show_qr "$code"
     say ""
     say "Scan this with the Plugged In app. If you can't see all of it, make this window taller."
+    open_qr_picture "$code"
     say "Address:      $address"
     say "Account:      $USER"
     host_fingerprints | sed 's/^/Fingerprint:  /'

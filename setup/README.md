@@ -40,6 +40,7 @@ powershell -ExecutionPolicy Bypass -File setup\setup.ps1
 - If SSH was already on, the scripts leave its settings alone, including who can reach it.
 - TightVNC accepts connections only from the computer itself, so it can be reached only through SSH. The scripts don't open Windows Firewall for Remote Desktop for the same reason.
 - TightVNC keeps its password where other accounts on that computer can read it. Only use it on a computer whose accounts you trust.
+- On a Mac, the QR code also opens as a picture, because line spacing in a terminal can make it unreadable. The picture is in a temporary folder.
 - The QR code holds no password. [Its format](../docs/pairing-code.md) is documented.
 
 You can run a script again at any time to see the code again.
