@@ -64,7 +64,7 @@ That computer is FreeRDP's own server, so these tests don't show how Windows or 
 
 | Library | Version | License |
 | --- | --- | --- |
-| FreeRDP and WinPR | 3.35.0 | Apache 2.0 |
+| FreeRDP and WinPR | 3.35.1 | Apache 2.0 |
 | OpenSSL | 3.5.10 | Apache 2.0 |
 
 The app has to show both; the script puts the texts next to the framework. CMake 4.3.7 (BSD 3-Clause) is only used to

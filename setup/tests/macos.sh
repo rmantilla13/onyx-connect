@@ -59,6 +59,18 @@ grep -qF "$key" "$output" || fail "the code has a different host key"
 /bin/bash "$setup" --yes >"$output.second"
 [ "$(qr_code "$output")" = "$(qr_code "$output.second")" ] || fail "a second run shows another code"
 
+keys="$HOME/.ssh/authorized_keys"
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+echo "ecdsa-sha2-nistp256 AAAA pluggedin-phone" >>"$keys"
+/bin/bash "$setup" --lock --yes || fail "lock stopped"
+settings="$(sudo sshd -T -C "user=$USER,host=client,addr=100.100.100.100")"
+! grep -qi '^passwordauthentication yes' <<<"$settings" ||
+    fail "SSH still accepts passwords after lock"
+grep -q '^restrict,.*from="100.64.0.0/10,.* pluggedin-phone$' "$keys" || fail "lock didn't limit the key"
+screen_rules() { sudo pfctl -a com.apple/pluggedin -s rules 2>/dev/null || true; }
+grep -q '^block' <<<"$(screen_rules)" || fail "the screen is still open"
+
 if /bin/bash "$setup" --undo --yes; then
     ! ssh_is_on || fail "undo said it was done with Remote Login still on"
 else
@@ -66,5 +78,8 @@ else
     /bin/bash "$setup" --undo --yes
 fi
 [ ! -e /etc/ssh/sshd_config.d/10-pluggedin.conf ] || fail "undo left the SSH rules"
+! grep -q pluggedin- "$keys" || fail "undo left the phone's key"
+[ -z "$(screen_rules)" ] || fail "undo left the firewall rule"
+[ ! -e /Library/LaunchDaemons/dev.timblazic.pluggedin.screen-lock.plist ] || fail "undo left the firewall job"
 [ ! -e /var/db/pluggedin-setup ] || fail "undo left its notes"
 echo "Passed on macOS $(sw_vers -productVersion)"

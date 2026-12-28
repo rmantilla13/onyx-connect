@@ -225,6 +225,12 @@ The script ends with a **QR code**. Leave it on the screen. [Everything the scri
 
 That's it. Tap **Screen** and enter the login for the screen once. You can save it on the iPhone.
 
+**On a Mac or Linux, lock it down now.** This turns off SSH passwords, which only pairing needed, and closes the Mac's screen sharing to other computers. [What it does](setup/README.md#lock)
+
+```bash
+bash setup/setup.sh --lock
+```
+
 > [!TIP]
 > No camera at hand? Choose **Type an address instead**, enter the computer's Tailscale name and your user name there, and compare the fingerprint the app shows with the one on the computer.
 
